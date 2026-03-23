@@ -1,0 +1,600 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <title>Detroit Axle | Fitment Explorer</title>
+    <style>
+        :root { 
+            --da-blue: #0079ad; --da-dark-bg: #121212; --da-card-bg: #1e1e1e;
+            --da-input-bg: #2a2a2a; --da-border: #333333; --text-main: #e0e0e0; 
+            --text-dim: #999999; --success-green: #4ade80; --error-red: #f87171;
+            --exclude-red: #ef4444;
+        }
+
+        body { 
+            font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; 
+            background-color: var(--da-dark-bg); color: var(--text-main); 
+            margin: 0; padding: 20px;
+            display: flex; flex-direction: column; align-items: center;
+        }
+
+        #loadingOverlay {
+            position: fixed; top: 0; left: 0; width: 100%; height: 100%;
+            background: rgba(0, 0, 0, 0.85); z-index: 9999; display: none;
+            flex-direction: column; justify-content: center; align-items: center;
+            backdrop-filter: blur(5px);
+        }
+        .spinner {
+            border: 6px solid #333; border-top: 6px solid var(--da-blue);
+            border-radius: 50%; width: 60px; height: 60px;
+            animation: spin 1s linear infinite; margin-bottom: 20px;
+        }
+        @keyframes spin { 0% { transform: rotate(0deg); } 100% { transform: rotate(360deg); } }
+        #loadingText { font-size: 18px; font-weight: bold; color: #fff; letter-spacing: 1px; }
+
+        .da-container { 
+            background: var(--da-card-bg); border: 1px solid var(--da-border);
+            border-radius: 8px; width: 100%; max-width: 1400px; 
+            box-shadow: 0 25px 50px rgba(0,0,0,0.5); overflow: hidden;
+        }
+
+        .da-header {
+            background-color: #1a1a1a; padding: 20px 30px;
+            border-bottom: 4px solid var(--da-blue);
+            display: flex; justify-content: space-between; align-items: center;
+        }
+
+        .da-header h1 { margin: 0; color: #fff; font-size: 24px; letter-spacing: 1px; }
+        .da-header h1 span { color: var(--da-blue); font-weight: 300; }
+        
+        .reset-all-btn {
+            background: rgba(248, 113, 113, 0.1); color: var(--error-red);
+            border: 1px solid var(--error-red); padding: 8px 16px; border-radius: 4px;
+            font-size: 12px; font-weight: bold; cursor: pointer; transition: 0.2s;
+        }
+        .reset-all-btn:hover { background: var(--error-red); color: #fff; }
+
+        .control-panel { padding: 25px; border-bottom: 1px solid var(--da-border); background: #181818; }
+        
+        .upload-section {
+            background: #111; padding: 12px; border: 2px dashed #444; 
+            cursor: pointer; color: var(--text-dim); font-size: 13px; 
+            border-radius: 4px; font-weight: bold; text-align: center; margin-bottom: 20px;
+            transition: 0.2s;
+        }
+        .upload-section:hover { border-color: var(--da-blue); color: #fff; }
+
+        /* STRICT GRID ALIGNMENT */
+        .filter-grid {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr));
+            gap: 15px; margin-bottom: 20px; align-items: end;
+        }
+
+        .filter-group { display: flex; flex-direction: column; position: relative; }
+        
+        /* Fixed Header Row so clear buttons never push inputs down */
+        .filter-header-row { 
+            position: relative; height: 18px; margin-bottom: 6px; 
+        }
+        .filter-header-row label { 
+            position: absolute; bottom: 0; left: 0;
+            font-size: 11px; text-transform: uppercase; color: var(--text-dim); font-weight: bold; margin: 0; 
+        }
+        
+        .clear-btn { 
+            position: absolute; bottom: 0; right: 0;
+            font-size: 10px; color: var(--error-red); cursor: pointer; font-weight: bold; display: none; 
+        }
+        .clear-btn:hover { text-decoration: underline; }
+        
+        /* Uniform Heights for all boxes */
+        .filter-group input[type="text"], .filter-group input[type="number"], .multi-select-header {
+            height: 40px; padding: 0 12px; border-radius: 4px; border: 1px solid var(--da-border); 
+            background: var(--da-input-bg); color: #fff; outline: none; transition: 0.2s; 
+            width: 100%; box-sizing: border-box; font-size: 13px; line-height: 38px;
+        }
+        .filter-group input:focus { border-color: var(--da-blue); }
+        .exclude-input:focus { border-color: var(--exclude-red) !important; box-shadow: 0 0 5px rgba(239, 68, 68, 0.3); }
+
+        .dual-input { display: flex; gap: 8px; height: 40px; }
+
+        /* Multi-Select Styles */
+        .multi-select-header {
+            cursor: pointer; user-select: none; position: relative;
+            text-overflow: ellipsis; white-space: nowrap; overflow: hidden;
+        }
+        .multi-select-header:hover { border-color: var(--da-blue); }
+        .multi-select-header::after { content: '▼'; font-size: 10px; position: absolute; right: 12px; top: 0; color: var(--text-dim); line-height: 40px; }
+        
+        /* Straight top on the dropdown pane */
+        .multi-select-pane {
+            display: none; position: absolute; top: 62px; left: 0; right: 0;
+            background: var(--da-card-bg); border: 1px solid var(--da-blue); 
+            border-top: none; /* Makes it flush */
+            border-radius: 0 0 4px 4px;
+            z-index: 100; box-shadow: 0 15px 30px rgba(0,0,0,0.8); padding: 10px 0 5px 0;
+        }
+        
+        /* Open State changes button radius to attach flush to pane */
+        .filter-group.open .multi-select-header {
+            border-radius: 4px 4px 0 0;
+            border-color: var(--da-blue);
+            border-bottom-color: transparent;
+        }
+        .filter-group.open .multi-select-pane { display: block; }
+
+        .multi-search-box { padding: 0 10px 10px 10px; border-bottom: 1px solid #333; margin-bottom: 5px; }
+        .multi-search-box input { 
+            width: 100%; height: 32px; padding: 0 8px; font-size: 12px; background: #111; 
+            border: 1px solid #444; color: #fff; border-radius: 2px; outline: none; line-height: normal;
+        }
+        .multi-search-box input:focus { border-color: var(--da-blue); }
+
+        .multi-list { max-height: 250px; overflow-y: auto; }
+        .multi-list label {
+            display: flex; align-items: center; padding: 8px 15px; margin: 0;
+            font-size: 13px; color: #e0e0e0; cursor: pointer; text-transform: none; font-weight: normal;
+        }
+        .multi-list label:hover { background: #2a2a2a; color: var(--da-blue); }
+        .multi-list input[type="checkbox"] { margin-right: 10px; accent-color: var(--da-blue); cursor: pointer; }
+        .multi-list label.selected-item { background: rgba(0, 121, 173, 0.1); font-weight: bold; color: #fff; border-bottom: 1px solid #2a2a2a; }
+
+        .column-toggles-wrapper { margin-top: 20px; padding-top: 20px; border-top: 1px solid var(--da-border); }
+        .column-toggles-wrapper h3 { font-size: 12px; text-transform: uppercase; color: var(--text-dim); margin: 0 0 10px 0; }
+        .toggles-container { display: flex; flex-wrap: wrap; gap: 10px; }
+        
+        .toggle-label {
+            background: var(--da-input-bg); padding: 6px 12px; border-radius: 20px;
+            font-size: 12px; cursor: pointer; border: 1px solid var(--da-border);
+            display: flex; align-items: center; gap: 6px; user-select: none; transition: 0.2s; height: 32px; box-sizing: border-box;
+        }
+        .toggle-label:hover { background: #333; }
+        .toggle-label input[type="checkbox"] { margin: 0; cursor: pointer; accent-color: var(--da-blue); }
+        .toggle-label.active { border-color: var(--da-blue); background: rgba(0, 121, 173, 0.1); color: #fff; }
+
+        .table-container { width: 100%; overflow-x: auto; max-height: 600px; background: var(--da-card-bg); }
+        table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: left; }
+        thead { position: sticky; top: 0; background: #111; z-index: 1; box-shadow: 0 2px 10px rgba(0,0,0,0.5); }
+        th { padding: 12px 15px; color: var(--da-blue); text-transform: uppercase; font-size: 11px; letter-spacing: 0.5px; border-bottom: 2px solid var(--da-border); white-space: nowrap; }
+        td { padding: 10px 15px; border-bottom: 1px solid #222; color: #ccc; white-space: nowrap; }
+        tbody tr:hover { background-color: #252525; }
+
+        .status-bar { padding: 10px 25px; background: #111; font-size: 12px; color: var(--text-dim); display: flex; justify-content: space-between; }
+    </style>
+</head>
+<body>
+
+<div id="loadingOverlay">
+    <div class="spinner"></div>
+    <div id="loadingText">Processing Data...</div>
+</div>
+
+<div class="da-container">
+    <div class="da-header">
+        <h1>DETROIT <span>AXLE</span> | Fitment Explorer</h1>
+        <button class="reset-all-btn" onclick="resetAllFilters()" id="resetAllBtn" style="display: none;">RESET ALL FILTERS</button>
+    </div>
+
+    <div class="control-panel">
+        <div class="upload-section" onclick="document.getElementById('csvFile').click()">
+            <span id="uploadTxt">STEP 1: UPLOAD VEHICLE DATASHEET (CSV)</span>
+            <input type="file" id="csvFile" accept=".csv" style="display:none">
+        </div>
+
+        <div class="filter-grid" id="filtersArea" style="display: none;">
+            
+            <div class="filter-group">
+                <div class="filter-header-row">
+                    <label>Year Range</label>
+                    <span class="clear-btn" id="clearYear" onclick="clearInput(['filterYearMin','filterYearMax'])">[CLEAR]</span>
+                </div>
+                <div class="dual-input">
+                    <input type="number" id="filterYearMin" placeholder="From" onkeyup="delayedRender()" onchange="renderTable()">
+                    <input type="number" id="filterYearMax" placeholder="To" onkeyup="delayedRender()" onchange="renderTable()">
+                </div>
+            </div>
+
+            <div class="filter-group">
+                <div class="filter-header-row">
+                    <label>Make</label>
+                    <span class="clear-btn" id="clearMake" onclick="clearInput(['filterMake'])">[CLEAR]</span>
+                </div>
+                <input type="text" id="filterMake" placeholder="e.g. Honda" onkeyup="delayedRender()">
+            </div>
+            
+            <div class="filter-group" id="modelGroup">
+                <div class="filter-header-row">
+                    <label>Model</label>
+                    <span class="clear-btn" id="clearModel" onclick="clearMulti('modelList')">[CLEAR]</span>
+                </div>
+                <div class="multi-select-header" onclick="toggleDropdown('modelGroup')">
+                    <span id="modelLabel">All Models</span>
+                </div>
+                <div class="multi-select-pane" onclick="event.stopPropagation()">
+                    <div class="multi-search-box"><input type="text" placeholder="Search models..." onkeyup="filterList(this, 'modelList')"></div>
+                    <div class="multi-list" id="modelList"></div>
+                </div>
+            </div>
+
+            <div class="filter-group" id="submodelGroup">
+                <div class="filter-header-row">
+                    <label>Submodel / Trim</label>
+                    <span class="clear-btn" id="clearSubmodel" onclick="clearMulti('submodelList')">[CLEAR]</span>
+                </div>
+                <div class="multi-select-header" onclick="toggleDropdown('submodelGroup')">
+                    <span id="submodelLabel">All Submodels</span>
+                </div>
+                <div class="multi-select-pane" onclick="event.stopPropagation()">
+                    <div class="multi-search-box"><input type="text" placeholder="Search submodels..." onkeyup="filterList(this, 'submodelList')"></div>
+                    <div class="multi-list" id="submodelList"></div>
+                </div>
+            </div>
+            
+            <div class="filter-group" id="engineGroup">
+                <div class="filter-header-row">
+                    <label>Engine Size</label>
+                    <span class="clear-btn" id="clearEngine" onclick="clearMulti('engineList')">[CLEAR]</span>
+                </div>
+                <div class="multi-select-header" onclick="toggleDropdown('engineGroup')">
+                    <span id="engineLabel">All Engines</span>
+                </div>
+                <div class="multi-select-pane" onclick="event.stopPropagation()">
+                    <div class="multi-search-box"><input type="text" placeholder="Search engines..." onkeyup="filterList(this, 'engineList')"></div>
+                    <div class="multi-list" id="engineList"></div>
+                </div>
+            </div>
+            
+            <div class="filter-group">
+                <div class="filter-header-row">
+                    <label>Include (Must Contain)</label>
+                    <span class="clear-btn" id="clearAny" onclick="clearInput(['filterAny'])">[CLEAR]</span>
+                </div>
+                <input type="text" id="filterAny" placeholder="e.g. Canada, Gas" onkeyup="delayedRender()">
+            </div>
+
+            <div class="filter-group">
+                <div class="filter-header-row">
+                    <label style="color: var(--exclude-red);">Exclude (Remove If)</label>
+                    <span class="clear-btn" id="clearExclude" onclick="clearInput(['filterExclude'])">[CLEAR]</span>
+                </div>
+                <input type="text" id="filterExclude" class="exclude-input" placeholder="e.g. Hybrid, 2.4L" onkeyup="delayedRender()">
+            </div>
+
+        </div>
+
+        <div class="column-toggles-wrapper" id="togglesArea" style="display: none;">
+            <h3>Step 2: Select Columns to Display</h3>
+            <div class="toggles-container" id="togglesContainer"></div>
+        </div>
+    </div>
+
+    <div class="table-container">
+        <table id="dataTable">
+            <thead id="tableHead"></thead>
+            <tbody id="tableBody"></tbody>
+        </table>
+    </div>
+    
+    <div class="status-bar">
+        <span id="rowCountMsg">Awaiting data...</span>
+        <span>*Showing maximum 200 rows to ensure fast performance.</span>
+    </div>
+</div>
+
+<script>
+    let rawHeaders = []; let rawData = []; let activeColumns = [];
+    let yearColumnIndex = -1; let makeColumnIndex = -1;
+    let modelColumnIndex = -1; let submodelColumnIndex = -1; let engineColumnIndex = -1;
+
+    // --- DEBOUNCE LOGIC (SPEED FIX) ---
+    // This waits 300ms after you stop typing to search, preventing browser freezing.
+    let typingTimer;
+    function delayedRender() {
+        clearTimeout(typingTimer);
+        typingTimer = setTimeout(renderTable, 300);
+    }
+
+    // --- LOADING SCREEN ---
+    function showLoader(text) { document.getElementById('loadingText').innerText = text; document.getElementById('loadingOverlay').style.display = 'flex'; }
+    function hideLoader() { document.getElementById('loadingOverlay').style.display = 'none'; }
+
+    // --- SMART DROPDOWN LOGIC ---
+    document.addEventListener('click', function(e) {
+        if (!e.target.closest('#modelGroup')) document.getElementById('modelGroup').classList.remove('open');
+        if (!e.target.closest('#submodelGroup')) document.getElementById('submodelGroup').classList.remove('open');
+        if (!e.target.closest('#engineGroup')) document.getElementById('engineGroup').classList.remove('open');
+    });
+
+    function toggleDropdown(groupId) {
+        const isOpen = document.getElementById(groupId).classList.contains('open');
+        document.querySelectorAll('.filter-group').forEach(el => el.classList.remove('open'));
+        
+        if (!isOpen) {
+            sortSelectedToTop(groupId); 
+            document.getElementById(groupId).classList.add('open');
+            setTimeout(() => { document.getElementById(groupId).querySelector('.multi-search-box input').focus(); }, 50);
+        }
+    }
+
+    function sortSelectedToTop(groupId) {
+        const listId = groupId.replace('Group', 'List');
+        const listContainer = document.getElementById(listId);
+        if(!listContainer) return;
+        
+        const labels = Array.from(listContainer.getElementsByTagName('label'));
+        
+        labels.sort((a, b) => {
+            const aChecked = a.querySelector('input').checked;
+            const bChecked = b.querySelector('input').checked;
+            
+            if(aChecked) a.classList.add('selected-item'); else a.classList.remove('selected-item');
+            if(bChecked) b.classList.add('selected-item'); else b.classList.remove('selected-item');
+
+            if (aChecked && !bChecked) return -1;
+            if (!aChecked && bChecked) return 1;
+            return a.innerText.localeCompare(b.innerText);
+        });
+        
+        listContainer.innerHTML = '';
+        labels.forEach(label => listContainer.appendChild(label));
+    }
+
+    function filterList(inputBox, listId) {
+        const filterText = inputBox.value.toLowerCase();
+        const labels = document.getElementById(listId).getElementsByTagName('label');
+        for (let i = 0; i < labels.length; i++) {
+            const labelText = labels[i].innerText.toLowerCase();
+            const isValid = labels[i].getAttribute('data-valid') !== 'false'; 
+            labels[i].style.display = (isValid && labelText.includes(filterText)) ? "flex" : "none";
+        }
+    }
+
+    function clearInput(ids) { ids.forEach(id => document.getElementById(id).value = ''); renderTable(); }
+    function clearMulti(listId) {
+        document.querySelectorAll(`#${listId} input[type="checkbox"]`).forEach(cb => cb.checked = false);
+        renderTable();
+    }
+    function resetAllFilters() {
+        document.querySelectorAll('.filter-group input[type="text"], .filter-group input[type="number"]').forEach(el => el.value = '');
+        document.querySelectorAll('.multi-list input[type="checkbox"]').forEach(cb => cb.checked = false);
+        renderTable();
+    }
+
+    function updateClearButtons() {
+        const yMin = document.getElementById('filterYearMin').value; const yMax = document.getElementById('filterYearMax').value;
+        document.getElementById('clearYear').style.display = (yMin || yMax) ? 'block' : 'none';
+        document.getElementById('clearMake').style.display = document.getElementById('filterMake').value ? 'block' : 'none';
+        document.getElementById('clearAny').style.display = document.getElementById('filterAny').value ? 'block' : 'none';
+        document.getElementById('clearExclude').style.display = document.getElementById('filterExclude').value ? 'block' : 'none';
+        
+        const mCount = document.querySelectorAll('#modelList input:checked').length;
+        document.getElementById('clearModel').style.display = mCount > 0 ? 'block' : 'none';
+        document.getElementById('modelLabel').innerText = mCount === 0 ? "All Models" : `${mCount} Selected`;
+        document.getElementById('modelLabel').style.color = mCount === 0 ? "#fff" : "var(--da-blue)";
+
+        const sCount = document.querySelectorAll('#submodelList input:checked').length;
+        document.getElementById('clearSubmodel').style.display = sCount > 0 ? 'block' : 'none';
+        document.getElementById('submodelLabel').innerText = sCount === 0 ? "All Submodels" : `${sCount} Selected`;
+        document.getElementById('submodelLabel').style.color = sCount === 0 ? "#fff" : "var(--da-blue)";
+
+        const eCount = document.querySelectorAll('#engineList input:checked').length;
+        document.getElementById('clearEngine').style.display = eCount > 0 ? 'block' : 'none';
+        document.getElementById('engineLabel').innerText = eCount === 0 ? "All Engines" : `${eCount} Selected`;
+        document.getElementById('engineLabel').style.color = eCount === 0 ? "#fff" : "var(--da-blue)";
+
+        const anyActive = yMin || yMax || document.getElementById('filterMake').value || document.getElementById('filterAny').value || document.getElementById('filterExclude').value || mCount || sCount || eCount;
+        document.getElementById('resetAllBtn').style.display = anyActive ? 'block' : 'none';
+    }
+
+    // --- CSV PARSING ---
+    function parseCSVLine(text) {
+        let ret = [], col = '', inQuote = false;
+        for (let i = 0; i < text.length; i++) {
+            let c = text[i];
+            if (c === '"' && text[i+1] === '"') { col += '"'; i++; } 
+            else if (c === '"') { inQuote = !inQuote; }
+            else if (c === ',' && !inQuote) { ret.push(col.trim()); col = ''; }
+            else { col += c; }
+        }
+        ret.push(col.trim()); return ret;
+    }
+
+    document.getElementById('csvFile').addEventListener('change', function(e) {
+        const file = e.target.files[0];
+        if (!file) return;
+
+        showLoader(`Reading ${file.name}...`);
+
+        setTimeout(() => {
+            const reader = new FileReader();
+            reader.onload = function(event) {
+                showLoader("Parsing Data & Building Tables...");
+                setTimeout(() => {
+                    const lines = event.target.result.split(/\r?\n/).filter(line => line.trim() !== '');
+                    if (lines.length < 2) { hideLoader(); return alert("File appears empty or invalid."); }
+
+                    rawHeaders = parseCSVLine(lines[0]);
+                    
+                    if (rawHeaders.length > 18) rawHeaders[18] = "Rear Brakes (Rotor/Drum)";
+                    if (rawHeaders.length > 19 && rawHeaders[19].toLowerCase().includes('rotor')) rawHeaders[19] = "Rear Brakes (Rotor/Drum)";
+                    
+                    yearColumnIndex = rawHeaders.findIndex(h => h && h.toLowerCase().trim() === 'year');
+                    makeColumnIndex = rawHeaders.findIndex(h => h && h.toLowerCase().trim() === 'make');
+                    modelColumnIndex = rawHeaders.findIndex(h => h && h.toLowerCase().trim() === 'model');
+                    
+                    submodelColumnIndex = rawHeaders.findIndex(h => {
+                        if(!h) return false;
+                        let t = h.toLowerCase().trim();
+                        return t === 'submodel' || t === 'sub model' || t === 'sub-model' || t.includes('trim');
+                    });
+                    
+                    engineColumnIndex = rawHeaders.findIndex(h => h && (h.toLowerCase().includes('engine') || h.toLowerCase().includes('liter')));
+
+                    document.getElementById('modelGroup').style.display = modelColumnIndex !== -1 ? 'flex' : 'none';
+                    document.getElementById('submodelGroup').style.display = submodelColumnIndex !== -1 ? 'flex' : 'none';
+                    document.getElementById('engineGroup').style.display = engineColumnIndex !== -1 ? 'flex' : 'none';
+
+                    rawData = [];
+                    for (let i = 1; i < lines.length; i++) { rawData.push(parseCSVLine(lines[i])); }
+
+                    document.getElementById('uploadTxt').innerText = `✓ LOADED: ${file.name.toUpperCase()} (${rawData.length} rows)`;
+                    document.getElementById('uploadTxt').style.color = "var(--success-green)";
+                    document.getElementById('filtersArea').style.display = 'grid';
+                    document.getElementById('togglesArea').style.display = 'block';
+
+                    populateCheckboxes();
+                    generateColumnToggles();
+                    renderTable();
+                    hideLoader();
+                }, 50);
+            };
+            reader.readAsText(file);
+        }, 50);
+    });
+
+    function populateCheckboxes() {
+        const modelList = document.getElementById('modelList');
+        const submodelList = document.getElementById('submodelList');
+        const engineList = document.getElementById('engineList');
+        
+        modelList.innerHTML = ''; submodelList.innerHTML = ''; engineList.innerHTML = '';
+
+        const uniqueModels = new Set(); const uniqueSubmodels = new Set(); const uniqueEngines = new Set();
+        rawData.forEach(row => {
+            if (modelColumnIndex !== -1 && row[modelColumnIndex]) uniqueModels.add(row[modelColumnIndex].trim());
+            if (submodelColumnIndex !== -1 && row[submodelColumnIndex]) uniqueSubmodels.add(row[submodelColumnIndex].trim());
+            if (engineColumnIndex !== -1 && row[engineColumnIndex]) uniqueEngines.add(row[engineColumnIndex].trim());
+        });
+
+        [...uniqueModels].sort().forEach(item => { if(item) modelList.innerHTML += `<label data-valid="true"><input type="checkbox" value="${item}" onchange="renderTable()"> ${item}</label>`; });
+        [...uniqueSubmodels].sort().forEach(item => { if(item) submodelList.innerHTML += `<label data-valid="true"><input type="checkbox" value="${item}" onchange="renderTable()"> ${item}</label>`; });
+        [...uniqueEngines].sort().forEach(item => { if(item) engineList.innerHTML += `<label data-valid="true"><input type="checkbox" value="${item}" onchange="renderTable()"> ${item}</label>`; });
+    }
+
+    function updateDropdownVisibility(listId, validSet) {
+        const labels = document.getElementById(listId).getElementsByTagName('label');
+        for (let label of labels) {
+            const cb = label.querySelector('input');
+            if (validSet.has(cb.value) || cb.checked) {
+                label.setAttribute('data-valid', 'true');
+            } else {
+                label.setAttribute('data-valid', 'false');
+            }
+        }
+        const searchInput = document.getElementById(listId).previousElementSibling.querySelector('input');
+        if (searchInput) filterList(searchInput, listId);
+    }
+
+    function generateColumnToggles() {
+        const container = document.getElementById('togglesContainer'); container.innerHTML = ''; activeColumns = [];
+        rawHeaders.forEach((header, index) => {
+            if (!header || header.trim() === '') header = `Column ${index + 1}`;
+            const isChecked = index > 0 && index < 7; 
+            if (isChecked) activeColumns.push(index);
+            container.innerHTML += `<label class="toggle-label ${isChecked ? 'active' : ''}"><input type="checkbox" value="${index}" ${isChecked ? 'checked' : ''} onchange="toggleColumn(this)"> ${header}</label>`;
+        });
+    }
+
+    function toggleColumn(checkbox) {
+        const index = parseInt(checkbox.value);
+        if (checkbox.checked) { if (!activeColumns.includes(index)) activeColumns.push(index); checkbox.parentElement.classList.add('active'); } 
+        else { activeColumns = activeColumns.filter(i => i !== index); checkbox.parentElement.classList.remove('active'); }
+        activeColumns.sort((a, b) => a - b); renderTable();
+    }
+
+    // --- THE CORE FILTER ENGINE ---
+    function renderTable() {
+        if (rawData.length === 0) return;
+
+        const fYearMin = parseInt(document.getElementById('filterYearMin').value) || null;
+        const fYearMax = parseInt(document.getElementById('filterYearMax').value) || null;
+        const fMake = document.getElementById('filterMake').value.toLowerCase();
+        
+        const fAnyText = document.getElementById('filterAny').value.toLowerCase();
+        const incKeywords = fAnyText.split(',').map(k => k.trim()).filter(k => k);
+        
+        const fExcludeText = document.getElementById('filterExclude').value.toLowerCase();
+        const excKeywords = fExcludeText.split(',').map(k => k.trim()).filter(k => k);
+
+        let baseData = rawData.filter(row => {
+            let match = true;
+            
+            if (yearColumnIndex !== -1 && (fYearMin || fYearMax)) {
+                const y = parseInt(row[yearColumnIndex]);
+                if (!isNaN(y)) {
+                    if (fYearMin && !fYearMax && y !== fYearMin) match = false;
+                    else if (fYearMin && fYearMax && (y < fYearMin || y > fYearMax)) match = false;
+                    else if (!fYearMin && fYearMax && y > fYearMax) match = false;
+                }
+            }
+            
+            if (fMake) {
+                if (makeColumnIndex !== -1) { if (!(row[makeColumnIndex]||"").toLowerCase().includes(fMake)) match = false; } 
+                else { if (!row.join(' ').toLowerCase().includes(fMake)) match = false; }
+            }
+            
+            const rowString = row.join(' ').toLowerCase();
+
+            if (incKeywords.length > 0) {
+                if (!incKeywords.every(kw => rowString.includes(kw))) match = false;
+            }
+
+            if (excKeywords.length > 0) {
+                if (excKeywords.some(kw => rowString.includes(kw))) match = false;
+            }
+
+            return match;
+        });
+
+        let validModels = new Set();
+        baseData.forEach(r => { if (modelColumnIndex !== -1 && r[modelColumnIndex]) validModels.add(r[modelColumnIndex].trim()); });
+        updateDropdownVisibility('modelList', validModels);
+
+        const selModels = Array.from(document.querySelectorAll('#modelList input:checked')).map(cb => cb.value.toLowerCase());
+        let modelData = baseData.filter(r => {
+            if (selModels.length === 0) return true;
+            if (modelColumnIndex !== -1) return selModels.includes((r[modelColumnIndex]||"").toLowerCase());
+            return selModels.some(m => r.join(' ').toLowerCase().includes(m));
+        });
+
+        let validSubmodels = new Set();
+        modelData.forEach(r => { if (submodelColumnIndex !== -1 && r[submodelColumnIndex]) validSubmodels.add(r[submodelColumnIndex].trim()); });
+        updateDropdownVisibility('submodelList', validSubmodels);
+
+        const selSubmodels = Array.from(document.querySelectorAll('#submodelList input:checked')).map(cb => cb.value.toLowerCase());
+        let submodelData = modelData.filter(r => {
+            if (selSubmodels.length === 0) return true;
+            if (submodelColumnIndex !== -1) return selSubmodels.includes((r[submodelColumnIndex]||"").toLowerCase());
+            return selSubmodels.some(sm => r.join(' ').toLowerCase().includes(sm));
+        });
+
+        let validEngines = new Set();
+        submodelData.forEach(r => { if (engineColumnIndex !== -1 && r[engineColumnIndex]) validEngines.add(r[engineColumnIndex].trim()); });
+        updateDropdownVisibility('engineList', validEngines);
+
+        const selEngines = Array.from(document.querySelectorAll('#engineList input:checked')).map(cb => cb.value.toLowerCase());
+        let finalData = submodelData.filter(r => {
+            if (selEngines.length === 0) return true;
+            if (engineColumnIndex !== -1) return selEngines.includes((r[engineColumnIndex]||"").toLowerCase());
+            return selEngines.some(e => r.join(' ').toLowerCase().includes(e));
+        });
+
+        if (yearColumnIndex !== -1) finalData.sort((a, b) => (parseInt(a[yearColumnIndex]) || 0) - (parseInt(b[yearColumnIndex]) || 0));
+
+        const thead = document.getElementById('tableHead');
+        let headHTML = '<tr>'; activeColumns.forEach(idx => headHTML += `<th>${rawHeaders[idx] || 'N/A'}</th>`); headHTML += '</tr>';
+        thead.innerHTML = headHTML;
+
+        const tbody = document.getElementById('tableBody');
+        let bodyHTML = ''; const limit = Math.min(finalData.length, 200);
+        for (let i = 0; i < limit; i++) {
+            bodyHTML += '<tr>'; activeColumns.forEach(idx => bodyHTML += `<td>${finalData[i][idx] || ''}</td>`); bodyHTML += '</tr>';
+        }
+        tbody.innerHTML = bodyHTML;
+
+        document.getElementById('rowCountMsg').innerText = `Found ${finalData.length} matching vehicles.`;
+        updateClearButtons();
+    }
+</script>
+</body>
+</html>
